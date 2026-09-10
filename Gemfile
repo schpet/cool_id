@@ -11,4 +11,5 @@ group :development, :test do
   gem "standard", "~> 1.3"
   gem "yard", "~> 0.9.28"
   gem "sqlite3", "~> 1.4"
+  gem "prop_check", "~> 1.0"
 end

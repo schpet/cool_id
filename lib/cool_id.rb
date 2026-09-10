@@ -46,13 +46,116 @@ module CoolId
     #   @return [Integer] The maximum number of retries when generating a unique ID.
     # @!attribute [rw] id_field
     #   @return [Symbol, nil] The default field to use for storing the ID in models.
-    attr_accessor :separator, :alphabet, :length, :max_retries, :id_field
+    attr_accessor :id_field
+    attr_reader :separator, :alphabet, :length, :max_retries
 
-    # Configures the CoolId module.
+    # @param value [String] The separator used in generated IDs. Must be a non-empty String.
+    # @raise [ArgumentError] If the separator is empty or not a String.
+    def separator=(value)
+      separator = value.is_a?(String) ? to_utf8!("Separator", value) : ""
+      raise ArgumentError, "Separator must be a non-empty String, got #{value.inspect}" if separator.empty?
+      @separator = -separator
+    end
+
+    # @param value [String] The alphabet used for generating IDs. Must contain at least two distinct characters.
+    # @raise [ArgumentError] If the alphabet is not usable for generation.
+    def alphabet=(value)
+      @alphabet = -validate_alphabet!(value)
+    end
+
+    # @param value [Integer] The length of the generated ID (excluding prefix and separator). Must be at least 1.
+    # @raise [ArgumentError] If the length is not a positive Integer.
+    def length=(value)
+      @length = validate_length!(value)
+    end
+
+    # @param value [Integer] The maximum number of retries when generating a unique ID. Must be at least 1.
+    # @raise [ArgumentError] If the value is not a positive Integer.
+    def max_retries=(value)
+      @max_retries = validate_max_retries!(value)
+    end
+
+    # Converts a setting to UTF-8, so that the parts of an ID can always be joined and compared.
+    # @param name [String] The name of the setting, for the error message.
+    # @param value [String] The value to convert.
+    # @return [String] The value in UTF-8.
+    # @raise [ArgumentError] If the value has invalid bytes or cannot be converted.
+    def to_utf8!(name, value)
+      raise ArgumentError, "#{name} must be valid UTF-8, got #{value.inspect}" unless value.valid_encoding?
+      value.encode(Encoding::UTF_8)
+    rescue EncodingError
+      raise ArgumentError, "#{name} must be convertible to UTF-8, got #{value.inspect}"
+    end
+
+    # @param value [String] The prefix to validate.
+    # @return [String] The validated prefix, in UTF-8.
+    # @raise [ArgumentError] If the prefix is nil, empty, not a String or not valid text.
+    def validate_prefix!(value)
+      raise ArgumentError, "Prefix cannot be nil" if value.nil?
+      raise ArgumentError, "Prefix must be a String, got #{value.inspect}" unless value.is_a?(String)
+      prefix = to_utf8!("Prefix", value)
+      raise ArgumentError, "Prefix cannot be empty" if prefix.empty?
+      prefix
+    end
+
+    # Checks that an alphabet can drive SecureRandom.alphanumeric: a String with at least two distinct
+    # characters. (Ruby's Random::Formatter#choose loops forever on an alphabet of size 0 or 1.)
+    # @param value [String] The alphabet to validate.
+    # @return [String] The validated alphabet, in UTF-8.
+    # @raise [ArgumentError] If the alphabet is not a String, is not valid text or has fewer than two distinct characters.
+    def validate_alphabet!(value)
+      raise ArgumentError, "Alphabet must be a String, got #{value.inspect}" unless value.is_a?(String)
+      value = to_utf8!("Alphabet", value)
+      raise ArgumentError, "Alphabet must contain at least two distinct characters, got #{value.inspect}" if value.chars.uniq.length < 2
+      value
+    end
+
+    # Checks that the separator before a generated key is always the last one in the ID, so that every
+    # generated ID parses back to its prefix and key. A later separator would have to start 1 to
+    # separator.length characters after the real one: it reuses the end of the real separator and takes
+    # the rest of its characters from the key. Sharing characters is fine when that cannot happen, e.g.
+    # "_x_" with an alphabet that has "x" but not "_".
+    # @param alphabet [String] The alphabet to check.
+    # @param separator [String] The separator the alphabet must not overlap with.
+    # @return [String] The alphabet.
+    # @raise [ArgumentError] If a key could complete another separator.
+    def validate_alphabet_separator!(alphabet, separator)
+      ambiguous = (1..separator.length).any? do |offset|
+        separator.start_with?(separator[offset..]) && (separator[-offset..].chars - alphabet.chars).empty?
+      end
+      raise ArgumentError, "Alphabet cannot include the separator '#{separator}'" if ambiguous
+      alphabet
+    end
+
+    # @param value [Integer] The length to validate.
+    # @return [Integer] The validated length.
+    # @raise [ArgumentError] If the length is not an Integer of at least 1.
+    def validate_length!(value)
+      raise ArgumentError, "Length must be an Integer of at least 1, got #{value.inspect}" unless value.is_a?(Integer) && value >= 1
+      value
+    end
+
+    # @param value [Integer] The retry limit to validate.
+    # @return [Integer] The validated retry limit.
+    # @raise [ArgumentError] If the value is not an Integer of at least 1.
+    def validate_max_retries!(value)
+      raise ArgumentError, "max_retries must be an Integer of at least 1, got #{value.inspect}" unless value.is_a?(Integer) && value >= 1
+      value
+    end
+
+    # Configures the CoolId module. The alphabet and separator are checked against each other once
+    # the block has run, so settings can be assigned in any order. If any setting is rejected the
+    # previous configuration is restored before the error propagates.
     # @yield [self] Gives itself to the block.
     # @return [void]
+    # @raise [ArgumentError] If a setting is invalid or the alphabet cannot be used with the separator.
     def configure
+      previous = [@separator, @alphabet, @length, @max_retries, @id_field]
       yield self
+      validate_alphabet_separator!(alphabet, separator)
+    rescue ArgumentError
+      @separator, @alphabet, @length, @max_retries, @id_field = previous
+      raise
     end
 
     # Resets the configuration to default values.
@@ -71,11 +174,14 @@ module CoolId
     end
 
     # Generates a unique ID based on the given configuration.
+    # The effective alphabet and separator are re-checked here because either can be changed
+    # globally after a model's configuration was validated.
     # @param config [Config] The configuration for ID generation.
     # @return [String] A unique ID.
+    # @raise [ArgumentError] If the effective alphabet cannot be used with the separator.
     # @raise [MaxRetriesExceededError] If unable to generate a unique ID within the maximum number of retries.
     def generate_id(config)
-      alphabet = config.alphabet || @alphabet
+      alphabet = validate_alphabet_separator!(validate_alphabet!(config.alphabet || @alphabet), separator)
       length = config.length || @length
       max_retries = config.max_retries || @max_retries
       id_field = config.id_field || resolve_cool_id_field(config.model_class)
@@ -119,8 +225,10 @@ module CoolId
     # @param prefix [String] The prefix to register.
     # @param model_class [Class] The ActiveRecord model class to associate with the prefix.
     # @return [void]
+    # @raise [ArgumentError] If the prefix is nil, empty, not a String or not valid text.
     # @raise [DuplicatePrefixError] If the prefix is already registered to a different model.
     def register(prefix, model_class)
+      prefix = CoolId.validate_prefix!(prefix)
       existing = @prefix_map[prefix]
       if existing
         same_class = if existing.name && model_class.name
@@ -139,24 +247,46 @@ module CoolId
     # @param id [String] The CoolId to look up.
     # @return [ActiveRecord::Base, nil] The found record, or nil if not found.
     def locate(id)
-      parsed = parse(id)
-      return nil unless parsed
-
-      id_field = CoolId.resolve_cool_id_field(parsed.model_class)
-      parsed.model_class.find_by(id_field => id)
+      candidates(id).each do |parsed|
+        record = parsed.model_class.find_by(parsed.id_field => parsed.id)
+        return record if record
+      end
+      nil
     end
 
     # Parses a CoolId into its components.
     # @param id [String] The CoolId to parse.
     # @return [Id, nil] The parsed Id object, or nil if parsing fails.
     def parse(id)
-      components = id.split(CoolId.separator)
-      prefix = components[0..-2].join(CoolId.separator)
-      key = components[-1]
-      model_class = @prefix_map[prefix]
-      return nil unless model_class
-      id_field = CoolId.resolve_cool_id_field(model_class)
-      Id.new(key, prefix, id, model_class, id_field)
+      candidates(id).first
+    end
+
+    private
+
+    # Lists the ways an ID can be split into a registered prefix and a key, best first.
+    # Generated IDs always split at the last separator (see CoolId.validate_alphabet_separator!).
+    # The split used up to 0.2.5 comes second, because those versions accepted alphabets that could
+    # spell the separator. They could generate IDs such as "usr___ab" and "usr__ab__" (prefix "usr",
+    # separator "__"), which must stay locatable.
+    # @param id [String] The CoolId to parse.
+    # @return [Array<Id>] The possible Ids, empty if parsing fails.
+    def candidates(id)
+      separator = CoolId.separator
+      return [] unless id.valid_encoding?
+      id = id.encode(Encoding::UTF_8)
+
+      last_split = id.rpartition(separator).first
+      legacy_split = id.split(separator)[0..-2].join(separator)
+      [last_split, legacy_split].uniq.filter_map do |prefix|
+        model_class = @prefix_map[prefix]
+        # split(" ") skips leading and repeated spaces, so the rejoined prefix may not match the ID.
+        next unless model_class && id.start_with?("#{prefix}#{separator}")
+        key = id[(prefix.length + separator.length)..]
+        next if key.empty?
+        Id.new(key, prefix, id, model_class, CoolId.resolve_cool_id_field(model_class))
+      end
+    rescue EncodingError
+      []
     end
   end
 
@@ -192,10 +322,10 @@ module CoolId
     # @param id_field [Symbol, nil] The field to use for storing the ID in the model.
     # @param inherit [Boolean] Whether STI subclasses inherit this configuration (default: false).
     def initialize(prefix:, model_class:, length: nil, alphabet: nil, max_retries: nil, id_field: nil, inherit: false)
-      @prefix = validate_prefix(prefix)
-      @length = length
-      @alphabet = validate_alphabet(alphabet)
-      @max_retries = max_retries
+      @prefix = -CoolId.validate_prefix!(prefix)
+      @length = length.nil? ? nil : CoolId.validate_length!(length)
+      @alphabet = validate_alphabet(alphabet)&.then { |value| -value }
+      @max_retries = max_retries.nil? ? nil : CoolId.validate_max_retries!(max_retries)
       @model_class = model_class
       @id_field = id_field
       @inherit = inherit
@@ -203,24 +333,13 @@ module CoolId
 
     private
 
-    # Validates the prefix.
-    # @param value [String] The prefix to validate.
-    # @return [String] The validated prefix.
-    # @raise [ArgumentError] If the prefix is nil or empty.
-    def validate_prefix(value)
-      raise ArgumentError, "Prefix cannot be nil" if value.nil?
-      raise ArgumentError, "Prefix cannot be empty" if value.empty?
-      value
-    end
-
-    # Validates the alphabet.
+    # Validates the alphabet against the separator configured at this time.
     # @param value [String, nil] The alphabet to validate.
     # @return [String, nil] The validated alphabet.
-    # @raise [ArgumentError] If the alphabet includes the separator.
+    # @raise [ArgumentError] If the alphabet is unusable or includes the separator.
     def validate_alphabet(value)
       return nil if value.nil?
-      raise ArgumentError, "Alphabet cannot include the separator '#{CoolId.separator}'" if value.include?(CoolId.separator)
-      value
+      CoolId.validate_alphabet_separator!(CoolId.validate_alphabet!(value), CoolId.separator)
     end
   end
 
@@ -253,7 +372,7 @@ module CoolId
       # @return [void]
       def cool_id(options)
         @cool_id_config = Config.new(**options, model_class: self)
-        CoolId.registry.register(options[:prefix], self)
+        CoolId.registry.register(@cool_id_config.prefix, self)
       end
 
       # Generates a new CoolId for this model.

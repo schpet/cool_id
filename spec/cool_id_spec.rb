@@ -93,6 +93,154 @@ RSpec.describe CoolId do
       expect(id).to match(/^test_[0-9a-z]{6}$/)
     end
 
+    it "rejects a global alphabet that shares a character with the separator" do
+      expect {
+        CoolId.configure do |config|
+          config.alphabet = "abc-"
+          config.separator = "-"
+        end
+      }.to raise_error(ArgumentError, "Alphabet cannot include the separator '-'")
+    end
+
+    it "restores the previous configuration when configure rejects a setting" do
+      CoolId.configure { |config| config.separator = "." }
+      expect {
+        CoolId.configure do |config|
+          config.length = 6
+          config.alphabet = "abc."
+        end
+      }.to raise_error(ArgumentError)
+      expect(CoolId.separator).to eq(".")
+      expect(CoolId.alphabet).to eq(CoolId::DEFAULT_ALPHABET)
+      expect(CoolId.length).to eq(CoolId::DEFAULT_LENGTH)
+    end
+
+    it "is not affected by later mutation of the strings it was configured with" do
+      alphabet = +"ab"
+      separator = +"-"
+      CoolId.configure do |config|
+        config.alphabet = alphabet
+        config.separator = separator
+      end
+      alphabet.replace("a")
+      separator.replace("")
+      expect(CoolId.alphabet).to eq("ab")
+      expect(CoolId.separator).to eq("-")
+    end
+
+    it "rejects a global alphabet with fewer than two distinct characters" do
+      expect {
+        CoolId.configure { |config| config.alphabet = "x" }
+      }.to raise_error(ArgumentError, /at least two distinct characters/)
+    end
+
+    it "rejects an alphabet that can complete a separator overlapping the real one" do
+      expect {
+        CoolId.configure do |config|
+          config.separator = "__"
+          config.alphabet = "_ab"
+        end
+      }.to raise_error(ArgumentError, "Alphabet cannot include the separator '__'")
+    end
+
+    it "accepts an alphabet sharing characters with the separator when ids stay unambiguous" do
+      ["_x_", "-id-", "_id"].each do |separator|
+        CoolId.configure { |config| config.separator = separator }
+        registry = CoolId::Registry.new
+        registry.register("usr", mock_model)
+        id = CoolId.generate_id(CoolId::Config.new(prefix: "usr", model_class: mock_model))
+        expect(registry.parse(id)&.prefix).to eq("usr")
+      end
+    end
+
+    it "converts settings to UTF-8 so that their encodings cannot clash" do
+      CoolId.separator = "_".encode("UTF-16LE")
+      registry = CoolId::Registry.new
+      config = CoolId::Config.new(prefix: "é", model_class: mock_model, alphabet: "äö".encode("ISO-8859-1"))
+      registry.register(config.prefix, mock_model)
+      id = CoolId.generate_id(config)
+      expect(id).to match(/\Aé_[äö]{12}\z/)
+      expect(registry.parse(id)).to have_attributes(prefix: "é")
+    end
+
+    it "rejects settings with invalid bytes" do
+      expect { CoolId.separator = "\xFF" }.to raise_error(ArgumentError, /Separator .* UTF-8/)
+      expect { CoolId.alphabet = "ab\xFF" }.to raise_error(ArgumentError, /Alphabet .* UTF-8/)
+      expect { CoolId.alphabet = "ab\xFF".b }.to raise_error(ArgumentError, /Alphabet .* UTF-8/)
+      expect {
+        CoolId::Config.new(prefix: "\xFF", model_class: mock_model)
+      }.to raise_error(ArgumentError, /Prefix .* UTF-8/)
+    end
+
+    it "rejects a prefix that is not a string" do
+      expect {
+        CoolId::Config.new(prefix: :usr, model_class: mock_model)
+      }.to raise_error(ArgumentError, "Prefix must be a String, got :usr")
+    end
+
+    it "parses ids that 0.2.5 generated from alphabets that are now rejected" do
+      CoolId.separator = "__"
+      registry = CoolId::Registry.new
+      registry.register("usr", mock_model)
+      expect(registry.parse("usr___ab")).to have_attributes(prefix: "usr", key: "_ab", id: "usr___ab")
+      expect(registry.parse("usr__ab__")).to have_attributes(prefix: "usr", key: "ab__", id: "usr__ab__")
+    end
+
+    it "locates a 0.2.5 id whose last separator points at another registered prefix" do
+      CoolId.separator = "__"
+      record = Object.new
+      owner = Class.new { define_singleton_method(:find_by) { |id:| (id == "usr___ab") ? record : nil } }
+      other = Class.new { define_singleton_method(:find_by) { |id:| nil } }
+      registry = CoolId::Registry.new
+      registry.register("usr", owner)
+      registry.register("usr_", other)
+      expect(registry.locate("usr___ab")).to be(record)
+      expect(registry.locate("usr___zz")).to be_nil
+    end
+
+    it "registers a prefix under the same form the config uses" do
+      prefix = "é".encode("ISO-8859-1")
+      registry = CoolId::Registry.new
+      registry.register(prefix, mock_model)
+      id = CoolId.generate_id(CoolId::Config.new(prefix: prefix, model_class: mock_model))
+      expect(registry.parse(id)).to have_attributes(prefix: "é", model_class: mock_model)
+      expect { registry.register("é", Class.new) }.to raise_error(CoolId::DuplicatePrefixError)
+    end
+
+    it "rejects settings that are empty once converted to UTF-8" do
+      byte_order_mark = "\uFEFF".encode("UTF-16BE").force_encoding("UTF-16")
+      expect { CoolId.separator = byte_order_mark }.to raise_error(ArgumentError, /Separator must be a non-empty String/)
+      expect {
+        CoolId::Config.new(prefix: byte_order_mark, model_class: mock_model)
+      }.to raise_error(ArgumentError, "Prefix cannot be empty")
+    end
+
+    it "parses ids in any encoding that converts to UTF-8 and returns nil for the rest" do
+      registry = CoolId::Registry.new
+      registry.register("é", mock_model)
+      ["ISO-8859-1", "UTF-16LE"].each do |encoding|
+        expect(registry.parse("é_abc".encode(encoding))).to have_attributes(prefix: "é", key: "abc", id: "é_abc")
+      end
+      expect(registry.parse("é_\xFF")).to be_nil
+      expect(registry.parse("é_abc".b)).to be_nil
+    end
+
+    it "does not skip leading spaces when the separator is a space" do
+      CoolId.separator = " "
+      registry = CoolId::Registry.new
+      registry.register("usr", mock_model)
+      expect(registry.parse("usr abc")).to have_attributes(prefix: "usr", key: "abc")
+      expect(registry.parse("  usr abc")).to be_nil
+    end
+
+    it "prefers the last separator when an overlapping one also matches a prefix" do
+      CoolId.separator = "__"
+      registry = CoolId::Registry.new
+      registry.register("a", mock_model)
+      registry.register("a_", Class.new)
+      expect(registry.parse("a___b")).to have_attributes(prefix: "a_", key: "b")
+    end
+
     it "resets configuration to default values" do
       CoolId.configure do |config|
         config.separator = "-"

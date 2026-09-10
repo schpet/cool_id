@@ -72,6 +72,8 @@ CoolId.configure do |config|
 end
 ```
 
+configuration is validated so that every generated id can be parsed back: the prefix and separator must be non-empty strings, the alphabet needs at least two distinct characters and must not be able to spell the separator, and `length` and `max_retries` must be positive integers. invalid settings raise `ArgumentError`.
+
 #### using a different id field
 
 you can use cool_id with a separate field, keeping the default primary key:
