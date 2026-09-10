@@ -31,4 +31,5 @@ Gem::Specification.new do |spec|
   spec.add_development_dependency "yard", "~> 0.9.28"
   spec.add_development_dependency "webrick"
   spec.add_development_dependency "sqlite3", "~> 1.4"
+  spec.add_development_dependency "prop_check", "~> 1.0"
 end

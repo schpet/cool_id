@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- the uniqueness check while generating an id looked at the primary key even when `id_field` pointed at another column, so collisions on that column were never detected
+- ids with a multi-character separator and a prefix ending in a separator character (e.g. prefix `"a_"`, separator `"__"`) could not be parsed or located
+- `CoolId.parse` and `CoolId.locate` return nil instead of raising when given a string that is not valid text in an encoding convertible to UTF-8
+- configuration is now validated and invalid settings raise `ArgumentError`:
+  - the prefix and separator must be non-empty strings, and they and the alphabet must be convertible to UTF-8
+  - the alphabet must have at least two distinct characters (a smaller one made `SecureRandom.alphanumeric` loop forever)
+  - the alphabet must not be able to spell the separator, alone or by overlapping its end (e.g. alphabet `"_ab"` with separator `"__"`). Previously a global alphabet containing the separator, or a separator changed after a model was declared, silently produced ids that `CoolId.locate` could not find
+  - length and max_retries must be positive integers
+
+### Added
+
+- property-based tests (PropCheck) for the generate/parse round trip, parse totality, and uniqueness under collision pressure
+
 ## [0.2.5] - 2026-01-07
 
 ### Fixed
