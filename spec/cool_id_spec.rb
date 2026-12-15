@@ -114,6 +114,25 @@ RSpec.describe CoolId do
       cool_id prefix: "trbl_mkr"
     end
 
+    class Task < ActiveRecord::Base
+      include CoolId::Model
+      cool_id prefix: "tsk", inherit: true
+    end
+
+    class MyTask < Task; end
+
+    class OverridingTask < Task
+      cool_id prefix: "ovt"
+    end
+
+    class Job < ActiveRecord::Base
+      self.table_name = "tasks"
+      include CoolId::Model
+      cool_id prefix: "job"
+    end
+
+    class MyJob < Job; end
+
     before(:all) do
       ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ":memory:")
     end
@@ -131,6 +150,11 @@ RSpec.describe CoolId do
         create_table :trouble_makers, id: :string do |t|
           t.string :name
         end
+
+        create_table :tasks, id: :string do |t|
+          t.string :type
+          t.string :name
+        end
       end
     end
 
@@ -138,6 +162,7 @@ RSpec.describe CoolId do
       ActiveRecord::Base.connection.drop_table :users
       ActiveRecord::Base.connection.drop_table :customers
       ActiveRecord::Base.connection.drop_table :trouble_makers
+      ActiveRecord::Base.connection.drop_table :tasks
     end
 
     after(:all) do
@@ -302,6 +327,52 @@ RSpec.describe CoolId do
       expect(CoolId.locate(record.id)).to eq(record)
     end
 
+    describe "STI inheritance" do
+      context "when inherit: true" do
+        it "inherits the parent prefix and generates an id for a STI subclass" do
+          task = MyTask.create!(name: "inherited")
+          expect(task.id).to match(/^tsk_[0-9a-z]{12}$/)
+        end
+
+        it "does not require cool_id to be called on the STI subclass" do
+          expect(MyTask.cool_id_config).to eq(Task.cool_id_config)
+        end
+
+        it "locates a STI subclass record via the parent prefix" do
+          task = MyTask.create!(name: "located")
+          located = CoolId.locate(task.id)
+          expect(located).to eq(task)
+          expect(located).to be_a(MyTask)
+        end
+
+        it "does not register the STI subclass as a separate prefix" do
+          parsed = CoolId.parse("tsk_abc123")
+          expect(parsed.model_class).to eq(Task)
+        end
+      end
+
+      context "when a STI child redeclares cool_id" do
+        it "uses its own config instead of the parent's" do
+          expect(OverridingTask.cool_id_config.prefix).to eq("ovt")
+        end
+
+        it "generates ids with its own prefix" do
+          task = OverridingTask.create!(name: "override")
+          expect(task.id).to match(/^ovt_[0-9a-z]{12}$/)
+        end
+      end
+
+      context "when inherit: false (default)" do
+        it "does not inherit the parent config" do
+          expect(MyJob.cool_id_config).to be_nil
+        end
+
+        it "raises when generating an id without its own cool_id config" do
+          expect { MyJob.generate_cool_id }.to raise_error(NoMethodError)
+        end
+      end
+    end
+
     it "generates a cool_id for a custom id field" do
       class Product < ActiveRecord::Base
         include CoolId::Model
@@ -377,6 +448,7 @@ RSpec.describe CoolId do
 
         create_table :inherited_models, id: false do |t|
           t.string :id, primary_key: true
+          t.string :type
           t.string :name
         end
       end
@@ -444,6 +516,62 @@ RSpec.describe CoolId do
         end
         SkippedModel.new
       }.not_to raise_error
+    end
+
+    it "propagates enforcement to grandchildren" do
+      class BaseRecord < ActiveRecord::Base
+        self.abstract_class = true
+        include CoolId::Model
+        enforce_cool_id_for_descendants
+      end
+
+      class InheritedModel < BaseRecord
+        cool_id prefix: "inh"
+      end
+
+      expect {
+        # GrandchildModel inherits enforcement but has no cool_id config of its own
+        # (InheritedModel has inherit: false by default)
+        class GrandchildModel < InheritedModel
+        end
+        GrandchildModel.new
+      }.to raise_error(CoolId::NotConfiguredError)
+    end
+
+    it "does not raise for a STI child when the parent has inherit: true" do
+      class BaseRecord < ActiveRecord::Base
+        self.abstract_class = true
+        include CoolId::Model
+        enforce_cool_id_for_descendants
+      end
+
+      class InheritedModel < BaseRecord
+        cool_id prefix: "inh", inherit: true
+      end
+
+      expect {
+        class STIChildModel < InheritedModel
+        end
+        STIChildModel.new
+      }.not_to raise_error
+    end
+
+    it "raises for a STI child when the parent has inherit: false (default)" do
+      class BaseRecord < ActiveRecord::Base
+        self.abstract_class = true
+        include CoolId::Model
+        enforce_cool_id_for_descendants
+      end
+
+      class InheritedModel < BaseRecord
+        cool_id prefix: "inh"
+      end
+
+      expect {
+        class STIChildModel < InheritedModel
+        end
+        STIChildModel.new
+      }.to raise_error(CoolId::NotConfiguredError)
     end
   end
 end

@@ -179,6 +179,9 @@ module CoolId
     # @return [Symbol, nil] The field to use for storing the ID in the model.
     attr_reader :id_field
 
+    # @return [Boolean] Whether STI subclasses inherit this configuration.
+    attr_reader :inherit
+
     # Initializes a new Config instance.
     # @param prefix [String] The prefix for generated IDs.
     # @param model_class [Class] The ActiveRecord model class.
@@ -186,13 +189,15 @@ module CoolId
     # @param alphabet [String, nil] The alphabet to use for generating IDs.
     # @param max_retries [Integer, nil] The maximum number of retries when generating a unique ID.
     # @param id_field [Symbol, nil] The field to use for storing the ID in the model.
-    def initialize(prefix:, model_class:, length: nil, alphabet: nil, max_retries: nil, id_field: nil)
+    # @param inherit [Boolean] Whether STI subclasses inherit this configuration (default: false).
+    def initialize(prefix:, model_class:, length: nil, alphabet: nil, max_retries: nil, id_field: nil, inherit: false)
       @prefix = validate_prefix(prefix)
       @length = length
       @alphabet = validate_alphabet(alphabet)
       @max_retries = max_retries
       @model_class = model_class
       @id_field = id_field
+      @inherit = inherit
     end
 
     private
@@ -223,12 +228,19 @@ module CoolId
     extend ActiveSupport::Concern
 
     class_methods do
-      # @!attribute [rw] cool_id_config
-      #   @return [Config] The CoolId configuration for this model.
       # @!attribute [rw] cool_id_setup_required
       #   @return [Boolean] Whether CoolId setup is required for this model.
-      attr_accessor :cool_id_config
+      attr_writer :cool_id_config
       attr_accessor :cool_id_setup_required
+
+      # Returns the CoolId config for this model.
+      # For STI subclasses, inherits from the superclass when the parent config has inherit: true.
+      # @return [Config, nil]
+      def cool_id_config
+        return @cool_id_config if @cool_id_config
+        parent_config = superclass.respond_to?(:cool_id_config) ? superclass.cool_id_config : nil
+        parent_config if parent_config&.inherit
+      end
 
       # Configures CoolId for this model.
       # @param options [Hash] Options for configuring CoolId.
@@ -246,7 +258,7 @@ module CoolId
       # Generates a new CoolId for this model.
       # @return [String] A new CoolId.
       def generate_cool_id
-        CoolId.generate_id(@cool_id_config)
+        CoolId.generate_id(cool_id_config)
       end
 
       # Enforces CoolId setup for all descendants of this model.

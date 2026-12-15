@@ -132,6 +132,29 @@ end
 
 note: if you prefer more traditional primary keys (like bigints or uuids) you can use the `id_field` on a different column.
 
+### using cool_id with single table inheritance
+
+follow the steps above, and for models using single table inheritance, use the `inherit: true` option for child models
+to inherit the configuration from the parent model.
+
+child models will not need to designate a unique prefix, while the STI machinery will automatically return a model of
+the appropriate subclass.
+
+```ruby
+# Parent STI model
+class Task < ActiveRecord::Base
+  include CoolId::Model
+  cool_id prefix: "t", inherit: true
+end
+
+# Subclass STI model
+class MyTask < Task; end
+
+# Examples
+MyTask.create!                  # => #<MyTask id:"t_vktd1b5v84lr">
+CoolId.locate("t_vktd1b5v84lr") # => #<MyTask id:"t_vktd1b5v84lr">
+```
+
 ### using cool_id on all models
 
 you have drank the coolaid. setup rails to use string ids on all new generated migrations
