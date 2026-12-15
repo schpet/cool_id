@@ -16,7 +16,15 @@ RSpec.describe CoolId do
   describe ".generate_id" do
     let(:mock_model) do
       Class.new do
-        def self.exists?(id:)
+        def self.primary_key
+          "id"
+        end
+
+        def self.cool_id_config
+          nil
+        end
+
+        def self.exists?(**)
           false
         end
       end
@@ -316,6 +324,27 @@ RSpec.describe CoolId do
       expect(located_product).to eq(product)
 
       ActiveRecord::Base.connection.drop_table :products
+    end
+
+    it "checks for collisions against the custom id field" do
+      class Gadget < ActiveRecord::Base
+        include CoolId::Model
+        cool_id prefix: "gdg", id_field: :public_id
+      end
+
+      ActiveRecord::Schema.define do
+        create_table :gadgets do |t|
+          t.string :public_id
+        end
+      end
+
+      Gadget.create!(public_id: "gdg_takenkey0000")
+      allow(SecureRandom).to receive(:alphanumeric).and_return("takenkey0000", "freekey00000")
+
+      expect(Gadget.generate_cool_id).to eq("gdg_freekey00000")
+      expect(SecureRandom).to have_received(:alphanumeric).twice
+
+      ActiveRecord::Base.connection.drop_table :gadgets
     end
   end
 

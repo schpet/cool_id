@@ -78,12 +78,13 @@ module CoolId
       alphabet = config.alphabet || @alphabet
       length = config.length || @length
       max_retries = config.max_retries || @max_retries
+      id_field = resolve_cool_id_field(config.model_class)
 
       retries = 0
       loop do
         nano_id = SecureRandom.alphanumeric(length, chars: alphabet.chars)
         full_id = "#{config.prefix}#{separator}#{nano_id}"
-        if !config.model_class.exists?(id: full_id)
+        if !config.model_class.exists?(id_field => full_id)
           return full_id
         end
 
