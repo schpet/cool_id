@@ -22,14 +22,14 @@ Gem::Specification.new do |spec|
   spec.files = Dir.glob(%w[lib/**/*.rb *.md LICENSE .yardopts])
   spec.require_paths = ["lib"]
 
-  spec.add_dependency "activerecord", ">= 6.0"
-  spec.add_dependency "activesupport", ">= 6.0"
+  spec.add_dependency("activerecord", ">= 6.0")
+  spec.add_dependency("activesupport", ">= 6.0")
 
-  spec.add_development_dependency "rake", "~> 13.0"
-  spec.add_development_dependency "rspec", "~> 3.0"
-  spec.add_development_dependency "standard", "~> 1.3"
-  spec.add_development_dependency "yard", "~> 0.9.28"
-  spec.add_development_dependency "webrick"
-  spec.add_development_dependency "sqlite3", "~> 1.4"
-  spec.add_development_dependency "prop_check", "~> 1.0"
+  spec.add_development_dependency("rake", "~> 13.0")
+  spec.add_development_dependency("rspec", "~> 3.0")
+  spec.add_development_dependency("standard", "~> 1.3")
+  spec.add_development_dependency("yard", "~> 0.9.28")
+  spec.add_development_dependency("webrick")
+  spec.add_development_dependency("sqlite3", "~> 1.4")
+  spec.add_development_dependency("prop_check", "~> 1.0")
 end

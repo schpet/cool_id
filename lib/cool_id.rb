@@ -7,13 +7,16 @@ require "active_support/concern"
 # The CoolId module provides functionality for generating and managing unique identifiers.
 module CoolId
   # Error raised when CoolId is not configured for a model.
-  class NotConfiguredError < StandardError; end
+  class NotConfiguredError < StandardError
+  end
 
   # Error raised when the maximum number of retries is exceeded while generating a unique ID.
-  class MaxRetriesExceededError < StandardError; end
+  class MaxRetriesExceededError < StandardError
+  end
 
   # Error raised when a prefix is already registered to another model.
-  class DuplicatePrefixError < StandardError; end
+  class DuplicatePrefixError < StandardError
+  end
 
   # Default separator used in generated IDs.
   DEFAULT_SEPARATOR = "_"
@@ -106,7 +109,10 @@ module CoolId
     def validate_alphabet!(value)
       raise ArgumentError, "Alphabet must be a String, got #{value.inspect}" unless value.is_a?(String)
       value = to_utf8!("Alphabet", value)
-      raise ArgumentError, "Alphabet must contain at least two distinct characters, got #{value.inspect}" if value.chars.uniq.length < 2
+      if value.chars.uniq.length < 2
+        raise ArgumentError, "Alphabet must contain at least two distinct characters, got #{value.inspect}"
+      end
+
       value
     end
 
@@ -120,6 +126,7 @@ module CoolId
       if (separator.chars - alphabet.chars).empty?
         raise ArgumentError, "Alphabet cannot include the separator '#{separator}'"
       end
+
       alphabet
     end
 
@@ -127,7 +134,10 @@ module CoolId
     # @return [Integer] The validated length.
     # @raise [ArgumentError] If the length is not an Integer of at least 1.
     def validate_length!(value)
-      raise ArgumentError, "Length must be an Integer of at least 1, got #{value.inspect}" unless value.is_a?(Integer) && value >= 1
+      unless value.is_a?(Integer) && value >= 1
+        raise ArgumentError, "Length must be an Integer of at least 1, got #{value.inspect}"
+      end
+
       value
     end
 
@@ -135,7 +145,10 @@ module CoolId
     # @return [Integer] The validated retry limit.
     # @raise [ArgumentError] If the value is not an Integer of at least 1.
     def validate_max_retries!(value)
-      raise ArgumentError, "max_retries must be an Integer of at least 1, got #{value.inspect}" unless value.is_a?(Integer) && value >= 1
+      unless value.is_a?(Integer) && value >= 1
+        raise ArgumentError, "max_retries must be an Integer of at least 1, got #{value.inspect}"
+      end
+
       value
     end
 
@@ -233,10 +246,12 @@ module CoolId
         else
           existing == model_class
         end
+
         unless same_class
           raise DuplicatePrefixError, "Prefix '#{prefix}' is already registered to #{existing.name}"
         end
       end
+
       @prefix_map[prefix] = model_class
     end
 
@@ -248,6 +263,7 @@ module CoolId
         record = parsed.model_class.find_by(parsed.id_field => parsed.id)
         return record if record
       end
+
       nil
     end
 
@@ -295,6 +311,7 @@ module CoolId
         next if key.empty?
         Id.new(key, prefix, id, model_class, CoolId.resolve_cool_id_field(model_class))
       end
+
     rescue EncodingError
       []
     end
@@ -434,7 +451,10 @@ module CoolId
       def ensure_cool_id_configured
         if self.class.cool_id_setup_required && self.class.cool_id_config.nil?
           suggested_prefix = self.class.name.downcase[0..2]
-          raise NotConfiguredError, "CoolId not configured for #{self.class}. Use 'cool_id' to configure or 'skip_enforce_cool_id' to opt out.\n\ne.g.\n\nclass #{self.class} < ApplicationRecord\n  cool_id prefix: \"#{suggested_prefix}\"\nend"
+          raise(
+            NotConfiguredError,
+            "CoolId not configured for #{self.class}. Use 'cool_id' to configure or 'skip_enforce_cool_id' to opt out.\n\ne.g.\n\nclass #{self.class} < ApplicationRecord\n  cool_id prefix: \"#{suggested_prefix}\"\nend"
+          )
         end
       end
     end
