@@ -22,3 +22,12 @@ install dependencies and run RSpec and Standard.
 bundle install
 bundle exec rake
 ```
+
+## Skip bulk formatting in Git blame
+
+GitHub uses `.git-blame-ignore-revs` automatically. To use the same file
+with `git blame` in this clone, run this once from the repository root.
+
+```sh
+git config --local blame.ignoreRevsFile .git-blame-ignore-revs
+```
