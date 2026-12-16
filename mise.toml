@@ -1,0 +1,6 @@
+[tools]
+just = "1.59.0"
+
+[tools."github:fables-tales/rubyfmt"]
+version = "0.14.1"
+bin_path = 'tmp/releases/v{{ version }}-{{ os(linux="Linux", macos="Darwin") }}'

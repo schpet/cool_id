@@ -1,3 +1,9 @@
 # For available configuration options, see:
 #   https://github.com/standardrb/standard
 ruby_version: 3.0
+
+# rubyfmt inserts a blank line before some rescues and spaces around **.
+ignore:
+  - "**/*.rb":
+    - Layout/EmptyLinesAroundExceptionHandlingKeywords
+    - Layout/SpaceAroundOperators

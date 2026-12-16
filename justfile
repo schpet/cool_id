@@ -12,3 +12,13 @@ prepare-release:
     bundle lock --local
     bundle exec rake build
     echo "After merging the version bump, publish a GitHub release tagged v$version."
+
+ruby_sources := "lib spec Gemfile Rakefile cool_id.gemspec bin/console"
+
+# Format Ruby files in place
+fmt:
+    mise exec -- rubyfmt --fail-fast --in-place {{ruby_sources}}
+
+# Check Ruby formatting without changing files
+fmt-check:
+    mise exec -- rubyfmt --fail-fast --check {{ruby_sources}}
