@@ -16,15 +16,7 @@ RSpec.describe CoolId do
   describe ".generate_id" do
     let(:mock_model) do
       Class.new do
-        def self.primary_key
-          "id"
-        end
-
-        def self.cool_id_config
-          nil
-        end
-
-        def self.exists?(**)
+        def self.exists?(id:)
           false
         end
       end
@@ -34,6 +26,26 @@ RSpec.describe CoolId do
       config = CoolId::Config.new(prefix: "X", model_class: mock_model)
       id = CoolId.generate_id(config)
       expect(id).to match(/^X_[0-9a-z]{12}$/)
+    end
+
+    it "checks the field on a standalone config for collisions" do
+      config = CoolId::Config.new(prefix: "X", model_class: mock_model, id_field: :public_id)
+      allow(SecureRandom).to receive(:alphanumeric).and_return("taken", "free")
+      allow(mock_model).to receive(:exists?).with(public_id: "X_taken").and_return(true)
+      allow(mock_model).to receive(:exists?).with(public_id: "X_free").and_return(false)
+
+      expect(CoolId.generate_id(config)).to eq("X_free")
+    end
+
+    it "falls back to the model's field when a standalone config omits it" do
+      config = CoolId::Config.new(prefix: "X", model_class: mock_model)
+      allow(mock_model).to receive(:cool_id_config).and_return(
+        CoolId::Config.new(prefix: "X", model_class: mock_model, id_field: :public_id)
+      )
+      allow(SecureRandom).to receive(:alphanumeric).and_return("key")
+      expect(mock_model).to receive(:exists?).with(public_id: "X_key").and_return(false)
+
+      expect(CoolId.generate_id(config)).to eq("X_key")
     end
 
     it "generates an ID with an empty prefix" do
