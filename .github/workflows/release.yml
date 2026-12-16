@@ -1,0 +1,50 @@
+name: Publish to RubyGems
+
+on:
+  release:
+    types: [released]
+
+permissions:
+  contents: read
+
+jobs:
+  check-version:
+    if: github.repository == 'schpet/cool_id' && !github.event.release.prerelease
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '3.3.4'
+      - name: Check stable release tag against the gem version
+        run: |
+          version=$(ruby -r ./lib/cool_id/version -e 'print CoolId::VERSION')
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Expected a stable vX.Y.Z tag matching CoolId::VERSION ($version)"
+            exit 1
+          fi
+
+  test:
+    needs: check-version
+    uses: ./.github/workflows/main.yml
+
+  publish:
+    needs: test
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '3.3.4'
+      - run: bundle install
+        env:
+          BUNDLE_FROZEN: 'true'
+      - uses: rubygems/release-gem@2654a0fe0dc39725c07fe84d7fe863a084f2424e # v1

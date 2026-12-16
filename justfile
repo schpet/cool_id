@@ -1,20 +1,14 @@
 default:
     just -l -u
 
-# releases current version from changelog
-release:
-    #!/bin/bash
-    set -e
-    VERSION=$(changelog version latest)
-    sed -i '' "s/VERSION = \".*\"/VERSION = \"$VERSION\"/" lib/cool_id/version.rb
-    gem build cool_id.gemspec
-    bundle install
-
-    jj commit -m "chore: Release cool_id version $VERSION"
-    jj bookmark set main -r @-
-    jj tag set "v$VERSION" -r @-
-    jj git push --bookmark main
-
-    git push origin --tags
-
-    echo "released v$VERSION, now run 'gem push cool_id-$VERSION.gem'"
+# Prepare the latest changelog version for review. GitHub Actions publishes the gem.
+prepare-release:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    version=$(changelog version latest)
+    [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release version: $version" >&2; exit 1; }
+    ruby -i -pe "sub(/VERSION = \".*\"/, 'VERSION = \"$version\"')" lib/cool_id/version.rb
+    ruby -r ./lib/cool_id/version -e 'abort "Version update failed" unless CoolId::VERSION == ARGV.fetch(0)' "$version"
+    bundle lock --local
+    bundle exec rake build
+    echo "After merging the version bump, publish a GitHub release tagged v$version."
