@@ -78,7 +78,7 @@ module CoolId
       alphabet = config.alphabet || @alphabet
       length = config.length || @length
       max_retries = config.max_retries || @max_retries
-      id_field = resolve_cool_id_field(config.model_class)
+      id_field = config.id_field || resolve_cool_id_field(config.model_class)
 
       retries = 0
       loop do
@@ -99,7 +99,8 @@ module CoolId
     # @param model_class [Class] The ActiveRecord model class.
     # @return [Symbol] The field to use for storing the CoolId.
     def resolve_cool_id_field(model_class)
-      model_class.cool_id_config&.id_field || CoolId.id_field || model_class.primary_key
+      model_field = model_class.cool_id_config&.id_field if model_class.respond_to?(:cool_id_config)
+      model_field || CoolId.id_field || (model_class.respond_to?(:primary_key) ? model_class.primary_key : :id)
     end
   end
 
