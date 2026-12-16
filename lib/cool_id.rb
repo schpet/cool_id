@@ -110,20 +110,16 @@ module CoolId
       value
     end
 
-    # Checks that the separator before a generated key is always the last one in the ID, so that every
-    # generated ID parses back to its prefix and key. A later separator would have to start 1 to
-    # separator.length characters after the real one: it reuses the end of the real separator and takes
-    # the rest of its characters from the key. Sharing characters is fine when that cannot happen, e.g.
-    # "_x_" with an alphabet that has "x" but not "_".
+    # If the alphabet lacks a separator character, the last occurrence of that
+    # character cannot move any farther right. This rules out overlapping matches too.
     # @param alphabet [String] The alphabet to check.
     # @param separator [String] The separator the alphabet must not overlap with.
     # @return [String] The alphabet.
     # @raise [ArgumentError] If a key could complete another separator.
     def validate_alphabet_separator!(alphabet, separator)
-      ambiguous = (1..separator.length).any? do |offset|
-        separator.start_with?(separator[offset..]) && (separator[-offset..].chars - alphabet.chars).empty?
+      if (separator.chars - alphabet.chars).empty?
+        raise ArgumentError, "Alphabet cannot include the separator '#{separator}'"
       end
-      raise ArgumentError, "Alphabet cannot include the separator '#{separator}'" if ambiguous
       alphabet
     end
 
@@ -181,16 +177,17 @@ module CoolId
     # @raise [ArgumentError] If the effective alphabet cannot be used with the separator.
     # @raise [MaxRetriesExceededError] If unable to generate a unique ID within the maximum number of retries.
     def generate_id(config)
-      alphabet = validate_alphabet_separator!(validate_alphabet!(config.alphabet || @alphabet), separator)
+      alphabet = validate_alphabet!(config.alphabet || @alphabet)
+      chars = validate_alphabet_separator!(alphabet, separator).chars
       length = config.length || @length
       max_retries = config.max_retries || @max_retries
       id_field = config.id_field || resolve_cool_id_field(config.model_class)
 
       retries = 0
       loop do
-        nano_id = SecureRandom.alphanumeric(length, chars: alphabet.chars)
+        nano_id = SecureRandom.alphanumeric(length, chars: chars)
         full_id = "#{config.prefix}#{separator}#{nano_id}"
-        if !config.model_class.exists?(id_field => full_id)
+        unless config.model_class.exists?(id_field => full_id) || registry.legacy_collision?(full_id, config)
           return full_id
         end
 
@@ -259,6 +256,19 @@ module CoolId
     # @return [Id, nil] The parsed Id object, or nil if parsing fails.
     def parse(id)
       candidates(id).first
+    end
+
+    # An older record can have the same ID under a different prefix. Do not
+    # let a new record take precedence over it in locate.
+    def legacy_collision?(id, config)
+      # Only multi-character separators can overlap. String#split also
+      # treats a single space specially, collapsing runs of whitespace.
+      return false if CoolId.separator.length == 1 && CoolId.separator != " "
+      return false unless @prefix_map[config.prefix] == config.model_class
+
+      candidates(id).any? do |candidate|
+        candidate.prefix != config.prefix && candidate.model_class.exists?(candidate.id_field => id)
+      end
     end
 
     private
@@ -371,8 +381,9 @@ module CoolId
       # @option options [Symbol] :id_field The field to use for storing the ID in the model.
       # @return [void]
       def cool_id(options)
-        @cool_id_config = Config.new(**options, model_class: self)
-        CoolId.registry.register(@cool_id_config.prefix, self)
+        config = Config.new(**options, model_class: self)
+        CoolId.registry.register(config.prefix, self)
+        @cool_id_config = config
       end
 
       # Generates a new CoolId for this model.

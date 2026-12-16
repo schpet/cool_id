@@ -6,6 +6,8 @@
 
 - the uniqueness check while generating an id looked at the primary key even when `id_field` pointed at another column, so collisions on that column were never detected
 - ids with a multi-character separator and a prefix ending in a separator character (e.g. prefix `"a_"`, separator `"__"`) could not be parsed or located
+- with overlapping prefixes such as `"u"` and `"u_"` and separator `"__"`, `parse` prefers the longer prefix for `"u___ab"`. `locate` checks that model first, then falls back to the legacy prefix. generation retries if either model already has that id
+- a rejected duplicate prefix no longer replaces a model's working configuration
 - `CoolId.parse` and `CoolId.locate` return nil instead of raising when given a string that is not valid text in an encoding convertible to UTF-8
 - configuration is now validated and invalid settings raise `ArgumentError`:
   - the prefix and separator must be non-empty strings, and they and the alphabet must be convertible to UTF-8
