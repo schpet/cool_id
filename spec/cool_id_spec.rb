@@ -93,13 +93,22 @@ RSpec.describe CoolId do
       expect(id).to match(/^test_[0-9a-z]{6}$/)
     end
 
-    it "rejects a global alphabet that shares a character with the separator" do
+    it "rejects a global alphabet that can spell the separator" do
       expect {
         CoolId.configure do |config|
           config.alphabet = "abc-"
           config.separator = "-"
         end
       }.to raise_error(ArgumentError, "Alphabet cannot include the separator '-'")
+    end
+
+    it "requires positive integers for global and per-model lengths and retry limits" do
+      [0, -1, 1.5, "2", false].each do |value|
+        expect { CoolId.length = value }.to raise_error(ArgumentError)
+        expect { CoolId.max_retries = value }.to raise_error(ArgumentError)
+        expect { CoolId::Config.new(prefix: "X", model_class: mock_model, length: value) }.to raise_error(ArgumentError)
+        expect { CoolId::Config.new(prefix: "X", model_class: mock_model, max_retries: value) }.to raise_error(ArgumentError)
+      end
     end
 
     it "restores the previous configuration when configure rejects a setting" do
@@ -239,6 +248,17 @@ RSpec.describe CoolId do
       registry.register("a", mock_model)
       registry.register("a_", Class.new)
       expect(registry.parse("a___b")).to have_attributes(prefix: "a_", key: "b")
+    end
+
+    it "keeps standalone generation independent of unrelated registered models" do
+      CoolId.separator = "__"
+      allow(CoolId).to receive(:registry).and_return(CoolId::Registry.new)
+      other = Class.new
+      CoolId.registry.register("a", other)
+      expect(other).not_to receive(:exists?)
+
+      config = CoolId::Config.new(prefix: "a_", model_class: mock_model)
+      expect(CoolId.generate_id(config)).to start_with("a___")
     end
 
     it "resets configuration to default values" do
@@ -423,6 +443,21 @@ RSpec.describe CoolId do
       }.not_to raise_error
     end
 
+    it "keeps the previous configuration if a normalized prefix is already taken" do
+      allow(CoolId).to receive(:registry).and_return(CoolId::Registry.new)
+      CoolId.registry.register("é", User)
+      model = Class.new(ActiveRecord::Base) do
+        self.table_name = "customers"
+        include CoolId::Model
+        cool_id prefix: "original"
+      end
+
+      expect { model.cool_id prefix: "é".encode("ISO-8859-1") }.to raise_error(CoolId::DuplicatePrefixError)
+      record = model.create!
+      expect(record.id).to start_with("original_")
+      expect(CoolId.locate(record.id)).to eq(record)
+    end
+
     it "allows re-registering the same prefix after class reload (Rails dev mode)" do
       # Simulate Rails hot reloading: same class name, different class objects
       # This happens when Rails reloads a model file in development mode
@@ -484,6 +519,30 @@ RSpec.describe CoolId do
     it "handles multiple separators" do
       record = TroubleMaker.create(name: "John Doe")
 
+      expect(CoolId.locate(record.id)).to eq(record)
+    end
+
+    it "retries when an id already belongs to a shorter legacy prefix" do
+      CoolId.separator = "__"
+      allow(CoolId).to receive(:registry).and_return(CoolId::Registry.new)
+      original = Class.new(ActiveRecord::Base) do
+        self.table_name = "users"
+        include CoolId::Model
+        cool_id prefix: "u", id_field: :name
+      end
+      newer = Class.new(ActiveRecord::Base) do
+        self.table_name = "customers"
+        include CoolId::Model
+        cool_id prefix: "u_", length: 2
+      end
+
+      legacy = original.create!(id: "old", name: "u___ab")
+      expect(CoolId.locate("u___ab")).to eq(legacy)
+      allow(SecureRandom).to receive(:alphanumeric).and_return("ab", "cd")
+      record = newer.create!
+
+      expect(CoolId.locate("u___ab")).to eq(legacy)
+      expect(record.id).to eq("u___cd")
       expect(CoolId.locate(record.id)).to eq(record)
     end
 

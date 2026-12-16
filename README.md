@@ -72,7 +72,9 @@ CoolId.configure do |config|
 end
 ```
 
-configuration is validated so that every generated id can be parsed back: the prefix and separator must be non-empty strings, the alphabet needs at least two distinct characters and must not be able to spell the separator, and `length` and `max_retries` must be positive integers. invalid settings raise `ArgumentError`.
+the prefix and separator must be non-empty strings. the alphabet needs at least two distinct characters and must leave out at least one character of the separator. for example, the default alphabet works with `"_x_"` but can't be used with `"x"`. `length` and `max_retries` must be positive integers.
+
+`CoolId.configure` checks the global alphabet and separator together, even if your models override the alphabet. set both in the same block when changing them. invalid settings raise `ArgumentError` and the previous settings are restored.
 
 #### using a different id field
 

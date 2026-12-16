@@ -128,15 +128,12 @@ RSpec.describe "CoolId properties" do
   describe "uniqueness under collision pressure" do
     before(:all) do
       ActiveRecord::Base.establish_connection(adapter: "sqlite3", database: ":memory:")
-      ActiveRecord::Schema.verbose = false
-      ActiveRecord::Schema.define do
-        create_table :pk_items, id: :string do |t|
-          t.string :name
-        end
-        create_table :field_items do |t|
-          t.string :public_id
-          t.string :name
-        end
+      ActiveRecord::Base.connection.create_table :pk_items, id: :string do |t|
+        t.string :name
+      end
+      ActiveRecord::Base.connection.create_table :field_items do |t|
+        t.string :public_id
+        t.string :name
       end
     end
 
